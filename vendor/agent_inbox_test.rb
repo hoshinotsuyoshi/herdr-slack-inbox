@@ -11,7 +11,7 @@ require_relative "agent_inbox"
 
 class AgentInboxTest < Minitest::Test
   def test_version
-    assert_equal "0.1.0", AgentInbox::VERSION
+    assert_equal "0.1.1", AgentInbox::VERSION
   end
 
   def test_text_removes_ansi_and_measures_unicode_cells
@@ -115,7 +115,7 @@ class AgentInboxTest < Minitest::Test
   end
 
   def test_command_runner_success_and_nonzero_exit
-    runner = AgentInbox::Process::CommandRunner.new([RbConfig.ruby])
+    runner = AgentInbox::Command::Runner.new([RbConfig.ruby])
     stdout, stderr, status = runner.capture("-e", 'print "ok"')
     assert_equal "ok", stdout
     assert_empty stderr

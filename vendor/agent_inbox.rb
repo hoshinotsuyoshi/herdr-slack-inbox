@@ -3,7 +3,7 @@
 # Shared vendored library across herdr-{artifact,gh,proc,slack}-inbox.
 # Bump VERSION and sync to sibling repos when changing.
 module AgentInbox
-  VERSION = "0.1.0".freeze
+  VERSION = "0.1.1".freeze
 
   module Terminal
     class Session
@@ -64,7 +64,7 @@ module AgentInbox
     class InputLoop
       def initialize(input:, interval: nil, poll_io: nil, job: nil, clock: nil)
         @input, @interval, @poll_io, @job = input, interval, poll_io, job
-        @clock = clock || -> { ::Process.clock_gettime(::Process::CLOCK_MONOTONIC) }
+        @clock = clock || -> { Time.now }
         @deadline = nil
       end
 
@@ -226,8 +226,8 @@ module AgentInbox
     end
   end
 
-  module Process
-    class CommandRunner
+  module Command
+    class Runner
       def self.capture(*argv, **options)
         require "open3"
         Open3.capture3(*argv, **options)
