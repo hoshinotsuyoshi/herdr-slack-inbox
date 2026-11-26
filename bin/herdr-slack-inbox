@@ -581,7 +581,9 @@ module HerdrSlackInbox
         end
         updated = @inbox.last_checked_at ? "Updated #{@inbox.last_checked_at.strftime('%H:%M')}" : "Checking…"
         footer = "#{@message} | #{updated} · #{@inbox.excluded_count} messages hidden"
-        frame = [Display.clip("Excluded channels: #{excluded.size} | j/k move m include M inbox R refresh q quit", cols), Display.clip("  CHANNEL", cols), *screen, Display.clip(footer, cols)]
+        frame = [Display.clip("Excluded channels: #{excluded.size} | j/k move m include M inbox R refresh q quit", cols), Display.clip("  CHANNEL", cols)]
+        frame.concat(screen)
+        frame << Display.clip(footer, cols)
         @screen.frame(frame, rows: rows)
         return
       end
@@ -614,7 +616,9 @@ module HerdrSlackInbox
       footer = "#{@inbox.warning} | #{footer}" if @inbox.warning
       footer = "#{@message} | #{footer}" unless @message.empty?
       title = "Slack inbox: #{@inbox.items.length} unread · #{@inbox.excluded_count} hidden | j/k move Enter body r read m exclude M manage o open R refresh q quit"
-      frame = [Display.clip(title, cols), Display.clip("  TYPE CHANNEL                  FROM               AGE   TEXT", cols), *screen, Display.clip(footer, cols)]
+      frame = [Display.clip(title, cols), Display.clip("  TYPE CHANNEL                  FROM               AGE   TEXT", cols)]
+      frame.concat(screen)
+      frame << Display.clip(footer, cols)
       @screen.frame(frame, rows: rows)
     end
 
