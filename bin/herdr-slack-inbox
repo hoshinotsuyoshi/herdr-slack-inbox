@@ -1,6 +1,8 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
+require_relative "../vendor/agent_inbox"
+
 require "json"
 require "io/console"
 require "time"
@@ -369,8 +371,7 @@ module HerdrSlackInbox
     def report_state(state)
       return if @state == state
       @state = state
-      @output.write("\e]7501;state=#{state}\e\\") if @osc
-      @output.flush
+      (@osc_reporter ||= AgentInbox::Hc::OscStatusReporter.new(output: @output)).report(state) if @osc
     end
 
     private
@@ -385,45 +386,19 @@ module HerdrSlackInbox
     module_function
 
     def clean(value)
-      value.to_s.gsub(/\e\[[0-9;]*[[:alpha:]]/, "").gsub(/[\x00-\x08\x0b-\x1f\x7f]/, " ").gsub(/\s+/, " ").strip
+      AgentInbox::Display::Text.clean(value)
     end
 
     def width(char)
-      cp = char.ord
-      return 0 if (0x300..0x36f).cover?(cp) || (0xfe00..0xfe0f).cover?(cp) || cp == 0x200d
-      return 2 if (0x1100..0x115f).cover?(cp) || (0x2e80..0xa4cf).cover?(cp) || (0xac00..0xd7a3).cover?(cp) || (0xf900..0xfaff).cover?(cp) || (0xff01..0xff60).cover?(cp) || (0x1f300..0x1faff).cover?(cp) || (0x20000..0x3fffd).cover?(cp)
-      1
+      AgentInbox::Display::Text.cell_width(char)
     end
 
     def clip(value, size)
-      return "" if size <= 0
-      result = +""
-      used = 0
-      clean(value).each_char do |char|
-        break if used + width(char) > size
-        result << char
-        used += width(char)
-      end
-      result + " " * (size - used)
+      AgentInbox::Display::Text.clip(value, size)
     end
 
     def wrap(value, size)
-      return [] if size <= 0
-      value.to_s.split("\n", -1).flat_map do |line|
-        chars = clean(line).each_char
-        rows = [+""]
-        used = 0
-        chars.each do |char|
-          w = width(char)
-          if used + w > size
-            rows << +""
-            used = 0
-          end
-          rows[-1] << char
-          used += w
-        end
-        rows
-      end
+      AgentInbox::Display::Text.wrap(value, size)
     end
 
     def age(ts)
@@ -444,6 +419,9 @@ module HerdrSlackInbox
       @inbox = inbox
       @input = input
       @output = output
+      @session = AgentInbox::Terminal::Session.new(input: @input, output: @output)
+      @screen = AgentInbox::Terminal::Screen.new(output: @output)
+      @input_loop = AgentInbox::Terminal::InputLoop.new(input: @input)
       @selected = 0
       @resume_index = 0
       @message = ""
@@ -458,17 +436,16 @@ module HerdrSlackInbox
     def run
       refresh_async
       next_fetch = Process.clock_gettime(Process::CLOCK_MONOTONIC) + @inbox.interval
-      @input.raw do
-        @output.write("\e[?1049h\e[?25l")
-        begin
+      @session.run do
           loop do
             finish_jobs
             @next_fetch = next_fetch
             draw
             now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-            ready = IO.select([@input], nil, nil, [1, [next_fetch - now, 0].max].min)
+            ready = @input_loop.wait(readers: [@input], deadline: next_fetch, now: now, max_wait: 1,
+                                     job: ->(_ready, _time) { finish_jobs })
             if ready
-              key = @input.getc
+              key = @input_loop.read_key
               break if key.nil? || key == "q"
               next_fetch = handle(key, next_fetch)
             elsif now >= next_fetch
@@ -476,10 +453,6 @@ module HerdrSlackInbox
               next_fetch = Process.clock_gettime(Process::CLOCK_MONOTONIC) + @inbox.interval
             end
           end
-        ensure
-          @output.write("\e[?25h\e[?1049l")
-          @output.flush
-        end
       end
     end
 
@@ -536,7 +509,7 @@ module HerdrSlackInbox
     def handle(key, next_fetch)
       case key
       when "j", "k"
-        step = key == "j" ? 1 : -1
+        step = AgentInbox::Terminal::Keys.vertical(key)
         if @excluded_mode
           @excluded_selected = [[@excluded_selected + step, 0].max, [@inbox.excluded_channels.size - 1, 0].max].min
         else
@@ -588,7 +561,7 @@ module HerdrSlackInbox
     end
 
     def draw
-      dimensions = @output.winsize
+      dimensions = @screen.size
       rows = [dimensions[0], 5].max
       cols = [dimensions[1], 20].max
       left = cols >= 100 ? cols * 2 / 3 : cols
@@ -609,8 +582,7 @@ module HerdrSlackInbox
         updated = @inbox.last_checked_at ? "Updated #{@inbox.last_checked_at.strftime('%H:%M')}" : "Checking…"
         footer = "#{@message} | #{updated} · #{@inbox.excluded_count} messages hidden"
         frame = [Display.clip("Excluded channels: #{excluded.size} | j/k move m include M inbox R refresh q quit", cols), Display.clip("  CHANNEL", cols), *screen, Display.clip(footer, cols)]
-        @output.write("\e[H\e[2J" + frame.first(rows).join("\r\n"))
-        @output.flush
+        @screen.frame(frame, rows: rows)
         return
       end
       list = @inbox.items[first, visible] || []
@@ -643,8 +615,7 @@ module HerdrSlackInbox
       footer = "#{@message} | #{footer}" unless @message.empty?
       title = "Slack inbox: #{@inbox.items.length} unread · #{@inbox.excluded_count} hidden | j/k move Enter body r read m exclude M manage o open R refresh q quit"
       frame = [Display.clip(title, cols), Display.clip("  TYPE CHANNEL                  FROM               AGE   TEXT", cols), *screen, Display.clip(footer, cols)]
-      @output.write("\e[H\e[2J" + frame.first(rows).join("\r\n"))
-      @output.flush
+      @screen.frame(frame, rows: rows)
     end
 
     def item_row(item, index, size)
