@@ -24,5 +24,6 @@ make deps
 # builds every bundled package, and some need what a runner lacks (sqlite3's headers; pty on Windows)
 make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc)" \
   bin/spinel lib/libspinel_rt.a lib/libspinel_rt_mt.a packages/json/sp_json_mt.o packages/tmpdir/sp_tmpdir_mt.o \
+  packages/strscan/sp_strscan.o packages/strscan/sp_strscan_mt.o \
   lib/spinel_rt_responds_generated.h
 bin/spinel --version
